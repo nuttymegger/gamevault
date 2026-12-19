@@ -1951,11 +1951,8 @@
 
       function isPlayableGame(game) {
         if (!game) return false;
-        if (game.sourceType === "code" && game.htmlCode && game.htmlCode.trim()) return true;
-        const name = (game.fileName || "").toLowerCase();
-        if (game.fileBlob && (name.endsWith(".html") || name.endsWith(".htm") || game.fileBlob.type === "text/html")) {
-          return true;
-        }
+        if (game.htmlCode && game.htmlCode.trim()) return true;
+        if (game.fileBlob) return true;
         return false;
       }
 
@@ -2072,7 +2069,7 @@
                   <span>${formatSize(g.fileSize)}</span>
                 </div>
                 <div class="card-actions">
-                  ${playable ? `<button type="button" class="btn btn-play btn-sm" data-play="${g.id}">▶ Play</button>` : ""}
+                  <button type="button" class="btn btn-play btn-sm" data-play="${g.id}">▶ Play</button>
                   <button type="button" class="btn btn-like btn-sm${g.likedByMe ? " liked" : ""}" data-like="${g.id}">${g.likedByMe ? "❤️" : "♡"} ${Number(g.likes || 0)}</button>
                   <button type="button" class="btn btn-secondary btn-sm" data-detail="${g.id}">Details</button>
                 </div>
@@ -2268,7 +2265,7 @@
         frame.removeAttribute("src");
         frame.removeAttribute("srcdoc");
 
-        if (game.sourceType === "code" && game.htmlCode) {
+        if (game.htmlCode && game.htmlCode.trim()) {
           frame.srcdoc = game.htmlCode;
         } else if (game.fileBlob) {
           activeBlobUrl = URL.createObjectURL(game.fileBlob);
@@ -2278,7 +2275,11 @@
 
       async function launchPlayer(id) {
         const g = allGames.find((x) => x.id === id);
-        if (!g || !isPlayableGame(g)) return;
+        if (!g) return;
+        if (!isPlayableGame(g)) {
+          showToast("This game has no playable HTML code or file attached.");
+          return;
+        }
         g.plays = Number(g.plays || 0) + 1;
         await storagePut(g);
         renderGames();
