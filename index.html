@@ -735,6 +735,86 @@
       background: #000;
     }
 
+    /* Game Maker Studio */
+    .gm-panel {
+      display: none;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 6px;
+    }
+    .gm-subtabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .gm-subtab {
+      flex: 1;
+      min-width: 110px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .gm-subtab.active {
+      background: rgba(99, 102, 241, 0.2);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .gm-box { display: none; }
+    .gm-box.active { display: block; }
+    .gm-preview-frame {
+      width: 100%;
+      height: 220px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #000;
+      margin-top: 8px;
+    }
+    .gm-toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .gm-assets-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .gm-asset-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+      font-size: 0.72rem;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .gm-asset-card img {
+      width: 100%;
+      height: 60px;
+      object-fit: contain;
+      background: #0b0e14;
+      border-radius: 5px;
+    }
+    .gm-note {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+      line-height: 1.4;
+    }
+
     /* Toast Notification */
     .toast {
       position: fixed;
@@ -1036,8 +1116,9 @@
         <div class="form-group">
           <label>Game Source</label>
           <div class="source-tabs">
-            <button type="button" class="source-tab active" id="srcTabFile">Upload Game File</button>
-            <button type="button" class="source-tab" id="srcTabCode">Paste Raw HTML Code</button>
+            <button type="button" class="source-tab active" id="srcTabFile">Upload File</button>
+            <button type="button" class="source-tab" id="srcTabCode">Paste HTML</button>
+            <button type="button" class="source-tab" id="srcTabMaker">🛠️ Game Maker</button>
           </div>
 
           <div id="sourceFilePanel">
@@ -1053,6 +1134,45 @@
               class="code-textarea"
               placeholder="Paste your complete HTML/CSS/JS game code here so it can be played directly in GameVault..."
             ></textarea>
+          </div>
+
+          <div id="sourceMakerPanel" class="gm-panel">
+            <div class="gm-subtabs">
+              <button type="button" class="gm-subtab active" data-gm-tab="code">💻 Code Editor</button>
+              <button type="button" class="gm-subtab" data-gm-tab="assets">🎨 Models &amp; Animations</button>
+              <button type="button" class="gm-subtab" data-gm-tab="ai">🤖 AI Coder (Claude)</button>
+            </div>
+
+            <!-- Sub-tab: Code Editor & Live Preview -->
+            <div class="gm-box active" id="gmBoxCode">
+              <div class="gm-note">Write or edit your own HTML/CSS/JS game code below. Click <strong>Run Preview</strong> to test it live before publishing.</div>
+              <textarea id="gmCodeInput" class="code-textarea" style="min-height:190px;" placeholder="Write your game HTML/CSS/JS here..."></textarea>
+              <div class="gm-toolbar">
+                <button type="button" class="btn btn-play btn-sm" id="gmRunPreviewBtn">▶ Run Preview</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="gmLoadStarterBtn">Load Starter Template</button>
+              </div>
+              <iframe id="gmPreviewFrame" class="gm-preview-frame" sandbox="allow-scripts allow-forms allow-pointer-lock" title="Game Maker Live Preview"></iframe>
+            </div>
+
+            <!-- Sub-tab: Models & Animations -->
+            <div class="gm-box" id="gmBoxAssets">
+              <div class="gm-note">Upload your own sprites, animated GIFs, images, or 3D models (.glb / .gltf / .obj). Click <strong>Insert</strong> to add them straight into your game code as base64 data URLs.</div>
+              <div class="dropzone" id="gmAssetDropzone">
+                Click to upload image, sprite sheet, GIF, or 3D model
+                <input id="gmAssetFile" type="file" accept="image/*,.gif,.glb,.gltf,.obj" multiple hidden />
+              </div>
+              <div id="gmAssetsGrid" class="gm-assets-grid"></div>
+            </div>
+
+            <!-- Sub-tab: AI Coder (Claude) -->
+            <div class="gm-box" id="gmBoxAi">
+              <div class="gm-note">Describe the game you want (controls, style, goal, animations) and generate a playable starter right here—or copy the prompt to paste into Claude/AI, then paste the result back into the Code Editor to keep editing.</div>
+              <textarea id="gmAiPrompt" rows="3" placeholder="e.g. A neon space shooter where I dodge asteroids and shoot lasers with Spacebar..."></textarea>
+              <div class="gm-toolbar">
+                <button type="button" class="btn btn-primary btn-sm" id="gmAiGenerateBtn">✨ Generate Starter Game</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="gmCopyClaudePromptBtn">📋 Copy Prompt for Claude</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2036,8 +2156,10 @@
         activeSourceTab = tab;
         document.getElementById("srcTabFile").classList.toggle("active", tab === "file");
         document.getElementById("srcTabCode").classList.toggle("active", tab === "code");
+        document.getElementById("srcTabMaker").classList.toggle("active", tab === "maker");
         document.getElementById("sourceFilePanel").style.display = tab === "file" ? "block" : "none";
         document.getElementById("sourceCodePanel").style.display = tab === "code" ? "block" : "none";
+        document.getElementById("sourceMakerPanel").style.display = tab === "maker" ? "block" : "none";
       }
 
       /* Publish / Edit Modal */
@@ -2075,8 +2197,11 @@
 
           if (game.htmlCode) {
             document.getElementById("rawHtmlInput").value = game.htmlCode;
+            document.getElementById("gmCodeInput").value = game.htmlCode;
           }
-          if (game.sourceType === "code" && game.htmlCode) {
+          if (game.sourceType === "maker" && game.htmlCode) {
+            setSourceTab("maker");
+          } else if (game.sourceType === "code" && game.htmlCode) {
             setSourceTab("code");
           } else {
             setSourceTab("file");
@@ -2349,6 +2474,137 @@
 
       document.getElementById("srcTabFile").addEventListener("click", () => setSourceTab("file"));
       document.getElementById("srcTabCode").addEventListener("click", () => setSourceTab("code"));
+      document.getElementById("srcTabMaker").addEventListener("click", () => setSourceTab("maker"));
+
+      // Game Maker sub-tabs & controls
+      const GM_STARTER_TEMPLATE = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+  html,body{margin:0;height:100%;background:#0b0e14;color:#f1f5f9;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+  canvas{background:#141923;border:2px solid #6366f1;border-radius:10px;max-width:95vw;max-height:78vh}
+</style></head><body>
+  <div style="margin-bottom:8px;font-weight:700;">MY CUSTOM GAME &bull; Score: <span id="s">0</span></div>
+  <canvas id="c" width="480" height="300"></canvas>
+  <script>
+    const c=document.getElementById('c'),ctx=c.getContext('2d');
+    let x=240,y=150,s=0,k={};
+    addEventListener('keydown',e=>k[e.key]=true);
+    addEventListener('keyup',e=>k[e.key]=false);
+    function loop(){
+      if(k.ArrowLeft||k.a)x-=4;if(k.ArrowRight||k.d)x+=4;
+      if(k.ArrowUp||k.w)y-=4;if(k.ArrowDown||k.s)y+=4;
+      x=Math.max(16,Math.min(c.width-16,x));y=Math.max(16,Math.min(c.height-16,y));
+      ctx.clearRect(0,0,c.width,c.height);
+      ctx.fillStyle='#10b981';ctx.beginPath();ctx.arc(x,y,14,0,Math.PI*2);ctx.fill();
+      requestAnimationFrame(loop);
+    }
+    loop();
+  <\/script></body></html>`;
+
+      let gmAssets = [];
+      document.querySelectorAll("[data-gm-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const t = btn.dataset.gmTab;
+          document.querySelectorAll("[data-gm-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+          document.getElementById("gmBoxCode").classList.toggle("active", t === "code");
+          document.getElementById("gmBoxAssets").classList.toggle("active", t === "assets");
+          document.getElementById("gmBoxAi").classList.toggle("active", t === "ai");
+        });
+      });
+
+      document.getElementById("gmLoadStarterBtn").addEventListener("click", () => {
+        document.getElementById("gmCodeInput").value = GM_STARTER_TEMPLATE;
+        document.getElementById("gmPreviewFrame").srcdoc = GM_STARTER_TEMPLATE;
+        showToast("Starter template loaded!");
+      });
+
+      document.getElementById("gmRunPreviewBtn").addEventListener("click", () => {
+        const code = document.getElementById("gmCodeInput").value.trim();
+        document.getElementById("gmPreviewFrame").srcdoc = code || "<p style='color:#fff;font-family:sans-serif;padding:12px;'>No code yet.</p>";
+      });
+
+      document.getElementById("gmAssetDropzone").addEventListener("click", () =>
+        document.getElementById("gmAssetFile").click()
+      );
+
+      document.getElementById("gmAssetFile").addEventListener("change", (e) => {
+        const files = Array.from(e.target.files || []);
+        files.forEach((file) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            gmAssets.push({ name: file.name, type: file.type, dataUrl: reader.result });
+            const grid = document.getElementById("gmAssetsGrid");
+            grid.innerHTML = gmAssets.map((a, i) => `
+              <div class="gm-asset-card">
+                ${a.type.startsWith("image/") ? `<img src="${a.dataUrl}" alt="${escapeHtml(a.name)}" />` : `<div style="height:60px;display:grid;place-items:center;background:#0b0e14;border-radius:5px;font-weight:700;">3D MODEL</div>`}
+                <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(a.name)}</div>
+                <button type="button" class="btn btn-secondary btn-sm" data-gm-insert="${i}">+ Insert</button>
+              </div>
+            `).join("");
+            grid.querySelectorAll("[data-gm-insert]").forEach((b) => {
+              b.addEventListener("click", () => {
+                const asset = gmAssets[Number(b.dataset.gmInsert)];
+                const snippet = asset.type.startsWith("image/")
+                  ? `
+<!-- Asset: ${asset.name} -->
+<img src="${asset.dataUrl}" alt="${asset.name}" style="max-width:120px;" />
+`
+                  : `
+<!-- 3D Model Asset: ${asset.name} -->
+<script>window.MODEL_${asset.name.replace(/[^a-zA-Z0-9]/g, "_")} = "${asset.dataUrl}";<\/script>
+`;
+                const ta = document.getElementById("gmCodeInput");
+                ta.value += snippet;
+                showToast(`Inserted ${asset.name} into code!`);
+              });
+            });
+          };
+          reader.readAsDataURL(file);
+        });
+      });
+
+      document.getElementById("gmCopyClaudePromptBtn").addEventListener("click", async () => {
+        const idea = document.getElementById("gmAiPrompt").value.trim() || "a fun 2D arcade game";
+        const fullPrompt = `Write a complete, single-file playable HTML5 game (inline CSS + JS inside one <!DOCTYPE html> document) with smooth animations and keyboard controls for: ${idea}`;
+        try {
+          await navigator.clipboard.writeText(fullPrompt);
+          showToast("Prompt copied! Paste into Claude, then paste the code back here.");
+        } catch (err) {
+          showToast("Could not copy automatically—select and copy from the box.");
+        }
+      });
+
+      document.getElementById("gmAiGenerateBtn").addEventListener("click", () => {
+        const idea = document.getElementById("gmAiPrompt").value.trim() || "My AI Game";
+        const generated = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+  html,body{margin:0;height:100%;background:#070a10;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+  canvas{background:#0f172a;border:2px solid #a855f7;border-radius:12px;max-width:95vw;max-height:78vh}
+</style></head><body>
+  <div style="margin-bottom:8px;font-weight:700;">${escapeHtml(idea.slice(0, 32))} &bull; Score: <span id="score">0</span></div>
+  <canvas id="c" width="500" height="320"></canvas>
+  <script>
+    const c=document.getElementById('c'),ctx=c.getContext('2d'),sEl=document.getElementById('score');
+    let px=250,score=0,items=[],keys={};
+    addEventListener('keydown',e=>keys[e.key]=true);addEventListener('keyup',e=>keys[e.key]=false);
+    function loop(){
+      if(keys.ArrowLeft||keys.a)px-=6;if(keys.ArrowRight||keys.d)px+=6;
+      px=Math.max(20,Math.min(c.width-20,px));
+      if(Math.random()<0.04)items.push({x:Math.random()*(c.width-24)+12,y:-15,v:3+Math.random()*2});
+      ctx.clearRect(0,0,c.width,c.height);
+      ctx.fillStyle='#a855f7';ctx.fillRect(px-22,c.height-28,44,14);
+      ctx.fillStyle='#38bdf8';
+      for(let i=items.length-1;i>=0;i--){
+        const it=items[i];it.y+=it.v;ctx.beginPath();ctx.arc(it.x,it.y,8,0,Math.PI*2);ctx.fill();
+        if(it.y>c.height-36&&it.y<c.height-10&&Math.abs(it.x-px)<28){score+=10;sEl.textContent=score;items.splice(i,1);}
+        else if(it.y>c.height+20)items.splice(i,1);
+      }
+      requestAnimationFrame(loop);
+    }
+    loop();
+  <\/script></body></html>`;
+        document.getElementById("gmCodeInput").value = generated;
+        document.getElementById("gmPreviewFrame").srcdoc = generated;
+        document.querySelector('[data-gm-tab="code"]').click();
+        showToast("Starter game generated! Edit it in the Code Editor.");
+      });
 
       document.getElementById("thumbDropzone").addEventListener("click", () =>
         document.getElementById("thumbFile").click()
@@ -2446,8 +2702,9 @@
         let fileName = currentFileName;
         let fileSize = currentFileSize;
 
-        if (activeSourceTab === "code") {
-          htmlCode = document.getElementById("rawHtmlInput").value.trim();
+        if (activeSourceTab === "code" || activeSourceTab === "maker") {
+          const inputId = activeSourceTab === "maker" ? "gmCodeInput" : "rawHtmlInput";
+          htmlCode = document.getElementById(inputId).value.trim();
           const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "game";
           fileName = `${slug}.html`;
           fileBlob = new Blob([htmlCode], { type: "text/html" });
