@@ -1101,12 +1101,16 @@
       const SUPABASE_URL = "https://fscrwzznacqoeuizdeqy.supabase.co";
       const SUPABASE_KEY = "sb_publishable_VajZStD1mTxheclAnqVKcg_p8P2R9fr";
       let supabaseClient = null;
+      let supabaseErrorReason = "";
       try {
         if (window.supabase && typeof window.supabase.createClient === "function") {
           supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        } else {
+          supabaseErrorReason = "window.supabase missing (CDN blocked?)";
         }
       } catch (err) {
         supabaseClient = null;
+        supabaseErrorReason = "Init error: " + (err && err.message ? err.message : String(err));
       }
 
       const LIKED_IDS_KEY = "GameVault_LikedIds_v1";
@@ -1614,9 +1618,10 @@
 
       function storageLabel() {
         if (storageMode === "supabase") return "Synced Online (Supabase)";
-        if (storageMode === "indexeddb") return "Saved Locally (IndexedDB)";
-        if (storageMode === "localstorage") return "Saved Locally (LocalStorage)";
-        return "Saved in Memory";
+        const errSuffix = supabaseErrorReason ? " — " + supabaseErrorReason : "";
+        if (storageMode === "indexeddb") return "Saved Locally (IndexedDB)" + errSuffix;
+        if (storageMode === "localstorage") return "Saved Locally (LocalStorage)" + errSuffix;
+        return "Saved in Memory" + errSuffix;
       }
 
       async function storageGetAll() {
@@ -1628,12 +1633,16 @@
               .order("created_at", { ascending: false });
             if (!error && Array.isArray(data)) {
               storageMode = "supabase";
+              supabaseErrorReason = "";
               const mapped = data.map(mapRowToGame);
               memoryGames = mapped;
               trySaveLocalStorage(mapped);
               return mapped;
+            } else if (error) {
+              supabaseErrorReason = "Supabase error: " + (error.message || JSON.stringify(error));
             }
           } catch (err) {
+            supabaseErrorReason = "Fetch error: " + (err && err.message ? err.message : String(err));
             console.warn("Supabase fetch failed, falling back to local storage:", err);
           }
         }
