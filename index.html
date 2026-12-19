@@ -1845,8 +1845,13 @@
               .upsert(mapGameToRow(game), { onConflict: "id" });
             if (!error) {
               storageMode = "supabase";
+            } else {
+              supabaseErrorReason = "Supabase save error: " + (error.message || JSON.stringify(error));
+              showToast("Save Error: " + (error.message || "Supabase rejected the save"));
             }
           } catch (err) {
+            supabaseErrorReason = "Supabase save error: " + (err && err.message ? err.message : String(err));
+            showToast("Save Error: " + (err && err.message ? err.message : String(err)));
             console.warn("Supabase upsert failed:", err);
           }
         }
@@ -2134,9 +2139,11 @@
             preview.style.display = "none";
           }
 
+          if (game.htmlCode) {
+            document.getElementById("rawHtmlInput").value = game.htmlCode;
+          }
           if (game.sourceType === "code" && game.htmlCode) {
             setSourceTab("code");
-            document.getElementById("rawHtmlInput").value = game.htmlCode;
           } else {
             setSourceTab("file");
             fileLabel.textContent = currentFileName
@@ -2517,14 +2524,24 @@
           fileSize = fileBlob.size;
         } else {
           if (!fileBlob) {
-            fileName = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "game"}.txt`;
-            fileBlob = new Blob([`${title} by ${creator}\n\n${description}`], { type: "text/plain" });
-            fileSize = fileBlob.size;
+            if (existing && existing.htmlCode) {
+              htmlCode = existing.htmlCode;
+              sourceType = existing.sourceType || "code";
+              fileName = existing.fileName || fileName;
+              fileBlob = new Blob([htmlCode], { type: "text/html" });
+              fileSize = fileBlob.size;
+            } else {
+              fileName = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "game"}.txt`;
+              fileBlob = new Blob([`${title} by ${creator}\n\n${description}`], { type: "text/plain" });
+              fileSize = fileBlob.size;
+            }
           } else {
             const lowerName = (fileName || "").toLowerCase();
             if (lowerName.endsWith(".html") || lowerName.endsWith(".htm") || fileBlob.type === "text/html") {
               htmlCode = await fileBlob.text();
               sourceType = "code";
+            } else if (existing && existing.htmlCode) {
+              htmlCode = existing.htmlCode;
             }
           }
         }
