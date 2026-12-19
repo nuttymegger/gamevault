@@ -1098,6 +1098,31 @@
       const LS_KEY = "GameVault_Fallback_Games_v1";
       const CLAUDE_OWNER_KEY = "GameVault_ClaudeGames_Owner_v1";
       const CLAUDE_TOKEN_KEY = "GameVault_LocalUser_Token_v1";
+      const MY_GAME_IDS_KEY = "GameVault_MyGameIds_v1";
+
+      function getMyGameIds() {
+        try {
+          const raw = window.localStorage.getItem(MY_GAME_IDS_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch (err) {
+          return [];
+        }
+      }
+
+      function addMyGameId(id) {
+        try {
+          const ids = new Set(getMyGameIds());
+          ids.add(id);
+          window.localStorage.setItem(MY_GAME_IDS_KEY, JSON.stringify([...ids]));
+        } catch (err) {}
+      }
+
+      function isMyGame(game) {
+        if (!game) return false;
+        const myToken = getLocalUserToken();
+        if (game.ownerToken && game.ownerToken === myToken) return true;
+        return getMyGameIds().includes(game.id);
+      }
 
       const SUPABASE_URL = "https://fscrwzznacqoeuizdeqy.supabase.co";
       const SUPABASE_KEY = "sb_publishable_VajZStD1mTxheclAnqVKcg_p8P2R9fr";
@@ -1149,6 +1174,7 @@
           fileName: row.file_name || "game.html",
           fileSize: Number(row.file_size || (htmlCode ? htmlCode.length : 0)),
           isUserGame: Boolean(row.is_user_game),
+          ownerToken: row.owner_token || null,
           createdAt: Number(row.created_at || Date.now()),
           plays: Number(row.plays || 0),
           likes: Number(row.likes || 0),
@@ -1831,7 +1857,7 @@
       }
 
       function updateYourGamesBadge() {
-        const count = allGames.filter((g) => g.isUserGame === true).length;
+        const count = allGames.filter((g) => isMyGame(g)).length;
         document.getElementById("yourGamesCount").textContent = count;
       }
 
@@ -1840,7 +1866,7 @@
         const pinnedIds = getPinnedGameIds();
         const q = document.getElementById("searchInput").value.toLowerCase().trim();
         const sectionGames = allGames.filter((g) =>
-          activeSection === "yours" ? g.isUserGame === true : true
+          activeSection === "yours" ? isMyGame(g) : true
         );
 
         const filtered = sectionGames.filter((g) => {
@@ -2074,11 +2100,18 @@
           launchPlayer(g.id);
         };
 
-        document.getElementById("detailEditBtn").onclick = () => {
+        const editBtn = document.getElementById("detailEditBtn");
+        const deleteBtn = document.getElementById("detailDeleteBtn");
+        const canEdit = isMyGame(g);
+        editBtn.style.display = canEdit ? "inline-flex" : "none";
+        deleteBtn.style.display = canEdit ? "inline-flex" : "none";
+        editBtn.onclick = () => {
+          if (!isMyGame(g)) return;
           closeModal("detailModal");
           openPublishModal(g);
         };
-        document.getElementById("detailDeleteBtn").onclick = () => {
+        deleteBtn.onclick = () => {
+          if (!isMyGame(g)) return;
           pendingDeleteId = g.id;
           document.getElementById("confirmMessage").textContent =
             `Are you sure you want to permanently delete "${g.title}"?`;
@@ -2364,6 +2397,10 @@
         };
 
         try {
+          if (!existing) {
+            gameObj.ownerToken = getLocalUserToken();
+            addMyGameId(gameObj.id);
+          }
           await storagePut(gameObj);
           allGames = await storageGetAll();
           closeModal("publishModal");
