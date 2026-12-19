@@ -1254,7 +1254,9 @@
         if (!game) return false;
         const myToken = getLocalUserToken();
         if (game.ownerToken && game.ownerToken === myToken) return true;
-        return getMyGameIds().includes(game.id);
+        if (getMyGameIds().includes(game.id)) return true;
+        if (isClaudeGamesGroup(game)) return true;
+        return false;
       }
 
       const SUPABASE_URL = "https://fscrwzznacqoeuizdeqy.supabase.co";
@@ -1330,6 +1332,7 @@
           file_name: g.fileName || "game.html",
           file_size: Number(g.fileSize || 0),
           is_user_game: Boolean(g.isUserGame),
+          owner_token: g.ownerToken || null,
           created_at: Number(g.createdAt || Date.now()),
           plays: Number(g.plays || 0),
           likes: Number(g.likes || 0),
@@ -2517,6 +2520,12 @@
             fileName = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "game"}.txt`;
             fileBlob = new Blob([`${title} by ${creator}\n\n${description}`], { type: "text/plain" });
             fileSize = fileBlob.size;
+          } else {
+            const lowerName = (fileName || "").toLowerCase();
+            if (lowerName.endsWith(".html") || lowerName.endsWith(".htm") || fileBlob.type === "text/html") {
+              htmlCode = await fileBlob.text();
+              sourceType = "code";
+            }
           }
         }
 
