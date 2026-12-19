@@ -770,7 +770,10 @@
         <input id="searchInput" type="text" placeholder="Search games, creators, categories, or tags..." />
       </div>
 
-      <button type="button" class="btn btn-primary" id="openPublishBtn">+ Publish Game</button>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" id="musicToggleBtn" title="Toggle Background Music">🔇 Music Off</button>
+        <button type="button" class="btn btn-primary" id="openPublishBtn">+ Publish Game</button>
+      </div>
     </div>
 
     <!-- Section Navigation Tabs -->
@@ -977,6 +980,129 @@
       let activePlayerGame = null;
       let activeBlobUrl = null;
       let pendingDeleteId = null;
+
+
+      /* Background Music Engine (Web Audio API ambient synth loop — no external files needed) */
+      let audioCtx = null;
+      let musicMasterGain = null;
+      let musicInterval = null;
+      let musicEnabled = false;
+      let musicPausedForGame = false;
+      let musicStep = 0;
+
+      // Soft lo-fi/arcade chord progression (frequencies in Hz)
+      const MUSIC_NOTES = [
+        [261.63, 329.63, 392.00], // C4 major
+        [220.00, 261.63, 329.63], // A3 minor
+        [174.61, 220.00, 261.63], // F3 major
+        [196.00, 246.94, 293.66]  // G3 major
+      ];
+      const MUSIC_MELODY = [523.25, 659.25, 587.33, 523.25, 440.00, 523.25, 392.00, 493.88];
+
+      function initAudioCtx() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return false;
+          audioCtx = new AC();
+          musicMasterGain = audioCtx.createGain();
+          musicMasterGain.gain.value = 0.08;
+          musicMasterGain.connect(audioCtx.destination);
+        }
+        return true;
+      }
+
+      function playMusicStep() {
+        if (!audioCtx || !musicMasterGain || audioCtx.state !== "running") return;
+        const now = audioCtx.currentTime;
+        const chordIdx = Math.floor(musicStep / 2) % MUSIC_NOTES.length;
+        const chord = MUSIC_NOTES[chordIdx];
+
+        // Soft pad chord on even steps
+        if (musicStep % 2 === 0) {
+          chord.forEach((freq) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.exponentialRampToValueAtTime(0.18, now + 0.15);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 1.55);
+            osc.connect(gain);
+            gain.connect(musicMasterGain);
+            osc.start(now);
+            osc.stop(now + 1.6);
+          });
+        }
+
+        // Gentle melody pluck
+        const melFreq = MUSIC_MELODY[musicStep % MUSIC_MELODY.length];
+        const mOsc = audioCtx.createOscillator();
+        const mGain = audioCtx.createGain();
+        mOsc.type = "sine";
+        mOsc.frequency.setValueAtTime(melFreq, now);
+        mGain.gain.setValueAtTime(0.001, now);
+        mGain.gain.exponentialRampToValueAtTime(0.22, now + 0.04);
+        mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+        mOsc.connect(mGain);
+        mGain.connect(musicMasterGain);
+        mOsc.start(now);
+        mOsc.stop(now + 0.7);
+
+        musicStep++;
+      }
+
+      function updateMusicButton() {
+        const btn = document.getElementById("musicToggleBtn");
+        if (!btn) return;
+        if (!musicEnabled) {
+          btn.textContent = "🔇 Music Off";
+        } else if (musicPausedForGame) {
+          btn.textContent = "⏸ Music Paused";
+        } else {
+          btn.textContent = "🔊 Music On";
+        }
+      }
+
+      function startMusicLoop() {
+        if (!initAudioCtx()) return;
+        if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+        if (musicInterval) clearInterval(musicInterval);
+        playMusicStep();
+        musicInterval = setInterval(playMusicStep, 800);
+        updateMusicButton();
+      }
+
+      function stopMusicLoop() {
+        if (musicInterval) {
+          clearInterval(musicInterval);
+          musicInterval = null;
+        }
+        if (audioCtx && audioCtx.state === "running") {
+          audioCtx.suspend().catch(() => {});
+        }
+        updateMusicButton();
+      }
+
+      function toggleMusic() {
+        musicEnabled = !musicEnabled;
+        musicPausedForGame = false;
+        if (musicEnabled) startMusicLoop();
+        else stopMusicLoop();
+      }
+
+      function pauseMusicForGame() {
+        if (musicEnabled) {
+          musicPausedForGame = true;
+          stopMusicLoop();
+        }
+      }
+
+      function resumeMusicAfterGame() {
+        if (musicEnabled && musicPausedForGame) {
+          musicPausedForGame = false;
+          startMusicLoop();
+        }
+      }
 
       /* Safe ID Generator (never relies on crypto.randomUUID) */
       function generateId() {
@@ -1312,12 +1438,26 @@
         }
       }
 
-      /* Get the IDs of the first 2 posted (user-created) games */
+      /* Get the IDs of pinned games: any game by the "Claude Games" group + the first 2 posted user games */
+      function isClaudeGamesGroup(g) {
+        const creator = String(g.creator || "").toLowerCase();
+        const tags = Array.isArray(g.tags) ? g.tags.join(" ").toLowerCase() : String(g.tags || "").toLowerCase();
+        return creator.includes("claude games") || tags.includes("claude games");
+      }
+
       function getPinnedGameIds() {
-        const userGames = allGames
+        const claudeIds = allGames
+          .filter((g) => isClaudeGamesGroup(g))
+          .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+          .map((g) => g.id);
+
+        const firstTwoUserIds = allGames
           .filter((g) => g.isUserGame === true)
-          .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-        return userGames.slice(0, 2).map((g) => g.id);
+          .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+          .slice(0, 2)
+          .map((g) => g.id);
+
+        return [...new Set([...claudeIds, ...firstTwoUserIds])];
       }
 
       /* UI Helpers */
@@ -1403,7 +1543,7 @@
         const pinnedIds = getPinnedGameIds();
         const q = document.getElementById("searchInput").value.toLowerCase().trim();
         const sectionGames = allGames.filter((g) =>
-          activeSection === "yours" ? g.isUserGame === true : !g.isUserGame
+          activeSection === "yours" ? g.isUserGame === true : true
         );
 
         const filtered = sectionGames.filter((g) => {
@@ -1628,6 +1768,7 @@
       function launchPlayer(id) {
         const g = allGames.find((x) => x.id === id);
         if (!g || !isPlayableGame(g)) return;
+        pauseMusicForGame();
         activePlayerGame = g;
         document.getElementById("playerGameTitle").textContent = g.title;
         loadGameIntoFrame(g);
@@ -1647,9 +1788,11 @@
         }
         activePlayerGame = null;
         closeModal("playerModal");
+        resumeMusicAfterGame();
       }
 
       /* Event Listeners */
+      document.getElementById("musicToggleBtn").addEventListener("click", toggleMusic);
       document.getElementById("openPublishBtn").addEventListener("click", () => openPublishModal());
       document.getElementById("searchInput").addEventListener("input", renderGames);
       document.getElementById("tabExploreBtn").addEventListener("click", () => setActiveSection("explore"));
