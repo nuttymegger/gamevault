@@ -896,59 +896,6 @@
       }
     }
 
-    .mobile-controls {
-      display: none;
-      position: absolute;
-      bottom: 14px;
-      left: 14px;
-      right: 14px;
-      justify-content: space-between;
-      align-items: flex-end;
-      pointer-events: none;
-      z-index: 15;
-    }
-
-    @media (pointer: coarse), (max-width: 900px) {
-      .mobile-controls.active {
-        display: flex;
-      }
-    }
-
-    .dpad-group {
-      display: flex;
-      gap: 10px;
-      pointer-events: auto;
-    }
-
-    .dpad-col {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      align-items: center;
-    }
-
-    .touch-btn {
-      width: 54px;
-      height: 54px;
-      border-radius: 50%;
-      border: 1.5px solid rgba(255, 255, 255, 0.28);
-      background: rgba(15, 23, 42, 0.58);
-      backdrop-filter: blur(4px);
-      color: #f8fafc;
-      font-size: 1.25rem;
-      font-weight: 800;
-      display: grid;
-      place-items: center;
-      user-select: none;
-      -webkit-user-select: none;
-      touch-action: none;
-    }
-
-    .touch-btn:active {
-      background: rgba(99, 102, 241, 0.85);
-      transform: scale(0.94);
-    }
-
     .mobile-landscape-prompt {
       display: none;
       position: fixed;
@@ -1195,19 +1142,6 @@
           sandbox="allow-scripts allow-forms allow-pointer-lock allow-same-origin"
           title="Playable Game Frame"
         ></iframe>
-        <div class="mobile-controls" id="mobileControls" aria-label="Touch Game Controls">
-          <div class="dpad-group">
-            <button type="button" class="touch-btn" data-key="ArrowLeft" aria-label="Left">◀</button>
-            <div class="dpad-col">
-              <button type="button" class="touch-btn" data-key="ArrowUp" aria-label="Up">▲</button>
-              <button type="button" class="touch-btn" data-key="ArrowDown" aria-label="Down">▼</button>
-            </div>
-            <button type="button" class="touch-btn" data-key="ArrowRight" aria-label="Right">▶</button>
-          </div>
-          <div class="dpad-group">
-            <button type="button" class="touch-btn" data-key=" " aria-label="Action" style="width:62px;height:62px;font-size:0.9rem;">ACT</button>
-          </div>
-        </div>
       </div>
     </div>
   </div>
@@ -2298,8 +2232,6 @@
         document.getElementById("playerGameTitle").textContent = g.title;
         loadGameIntoFrame(g);
         openModal("playerModal");
-        const mc = document.getElementById("mobileControls");
-        if (mc) mc.classList.add("active");
         if (isMobileDevice()) {
           requestFullscreenLandscape(document.getElementById("playerContainer"));
         }
@@ -2316,8 +2248,6 @@
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
         }
-        const mc = document.getElementById("mobileControls");
-        if (mc) mc.classList.remove("active");
         activePlayerGame = null;
         closeModal("playerModal");
         resumeMusicAfterGame();
@@ -2753,38 +2683,6 @@
           }
         });
 
-        const sendKey = (key, type) => {
-          const frame = document.getElementById("playerFrame");
-          if (!frame || !frame.contentWindow) return;
-          try {
-            const codeMap = {
-              ArrowLeft: "ArrowLeft",
-              ArrowRight: "ArrowRight",
-              ArrowUp: "ArrowUp",
-              ArrowDown: "ArrowDown",
-              " ": "Space"
-            };
-            const ev = new KeyboardEvent(type, {
-              key,
-              code: codeMap[key] || key,
-              bubbles: true,
-              cancelable: true
-            });
-            frame.contentWindow.dispatchEvent(ev);
-          } catch (err) {}
-        };
-
-        document.querySelectorAll(".touch-btn").forEach((btn) => {
-          const key = btn.dataset.key;
-          const down = (e) => { e.preventDefault(); sendKey(key, "keydown"); };
-          const up = (e) => { e.preventDefault(); sendKey(key, "keyup"); };
-          btn.addEventListener("touchstart", down, { passive: false });
-          btn.addEventListener("touchend", up, { passive: false });
-          btn.addEventListener("touchcancel", up, { passive: false });
-          btn.addEventListener("mousedown", down);
-          btn.addEventListener("mouseup", up);
-          btn.addEventListener("mouseleave", up);
-        });
       }
 
       window.addEventListener("load", () => {
