@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GameVault — Playable Indie Game Publishing Hub</title>
   <link rel="icon" type="image/png" href="logo.png" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #0b0e14;
@@ -1097,6 +1098,82 @@
       const CLAUDE_OWNER_KEY = "GameVault_ClaudeGames_Owner_v1";
       const CLAUDE_TOKEN_KEY = "GameVault_LocalUser_Token_v1";
 
+      const SUPABASE_URL = "https://fscrwzznacqoeuizdeqy.supabase.co";
+      const SUPABASE_KEY = "sb_publishable_VajZStD1mTxheclAnqVKcg_p8P2R9fr";
+      let supabaseClient = null;
+      try {
+        if (window.supabase && typeof window.supabase.createClient === "function") {
+          supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        }
+      } catch (err) {
+        supabaseClient = null;
+      }
+
+      const LIKED_IDS_KEY = "GameVault_LikedIds_v1";
+      function getLikedIds() {
+        try {
+          const raw = window.localStorage.getItem(LIKED_IDS_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch (err) {
+          return [];
+        }
+      }
+      function setLikedId(id, liked) {
+        try {
+          const ids = new Set(getLikedIds());
+          if (liked) ids.add(id);
+          else ids.delete(id);
+          window.localStorage.setItem(LIKED_IDS_KEY, JSON.stringify([...ids]));
+        } catch (err) {}
+      }
+
+      function mapRowToGame(row) {
+        const likedIds = getLikedIds();
+        const htmlCode = row.html_code || "";
+        return {
+          id: row.id,
+          title: row.title || "Untitled",
+          creator: row.creator || "Anonymous",
+          category: row.category || "Action",
+          description: row.description || "",
+          tags: Array.isArray(row.tags) ? row.tags : [],
+          thumbnail: row.thumbnail || "",
+          sourceType: row.source_type || "code",
+          htmlCode,
+          fileBlob: htmlCode ? new Blob([htmlCode], { type: "text/html" }) : null,
+          fileName: row.file_name || "game.html",
+          fileSize: Number(row.file_size || (htmlCode ? htmlCode.length : 0)),
+          isUserGame: Boolean(row.is_user_game),
+          createdAt: Number(row.created_at || Date.now()),
+          plays: Number(row.plays || 0),
+          likes: Number(row.likes || 0),
+          likedByMe: likedIds.includes(row.id),
+          reviews: Array.isArray(row.reviews) ? row.reviews : []
+        };
+      }
+
+      function mapGameToRow(g) {
+        return {
+          id: g.id,
+          title: g.title,
+          creator: g.creator,
+          category: g.category || "Action",
+          description: g.description || "",
+          tags: Array.isArray(g.tags) ? g.tags : [],
+          thumbnail: g.thumbnail || "",
+          source_type: g.sourceType || "code",
+          html_code: g.htmlCode || "",
+          file_name: g.fileName || "game.html",
+          file_size: Number(g.fileSize || 0),
+          is_user_game: Boolean(g.isUserGame),
+          created_at: Number(g.createdAt || Date.now()),
+          plays: Number(g.plays || 0),
+          likes: Number(g.likes || 0),
+          reviews: Array.isArray(g.reviews) ? g.reviews : []
+        };
+      }
+
+
       function getLocalUserToken() {
         try {
           let tok = window.localStorage.getItem(CLAUDE_TOKEN_KEY);
@@ -1536,12 +1613,30 @@
       }
 
       function storageLabel() {
-        if (storageMode === "indexeddb") return "Saved in IndexedDB";
-        if (storageMode === "localstorage") return "Saved in LocalStorage";
-        return "Saved in Memory (Sandbox Mode)";
+        if (storageMode === "supabase") return "Synced Online (Supabase)";
+        if (storageMode === "indexeddb") return "Saved Locally (IndexedDB)";
+        if (storageMode === "localstorage") return "Saved Locally (LocalStorage)";
+        return "Saved in Memory";
       }
 
       async function storageGetAll() {
+        if (supabaseClient) {
+          try {
+            const { data, error } = await supabaseClient
+              .from("games")
+              .select("*")
+              .order("created_at", { ascending: false });
+            if (!error && Array.isArray(data)) {
+              storageMode = "supabase";
+              const mapped = data.map(mapRowToGame);
+              memoryGames = mapped;
+              trySaveLocalStorage(mapped);
+              return mapped;
+            }
+          } catch (err) {
+            console.warn("Supabase fetch failed, falling back to local storage:", err);
+          }
+        }
         if (storageMode === "indexeddb" && db) {
           try {
             const list = await new Promise((resolve, reject) => {
@@ -1571,6 +1666,19 @@
         // Always mirror to localStorage as a backup for extra persistence
         trySaveLocalStorage(memoryGames);
 
+        if (supabaseClient) {
+          try {
+            const { error } = await supabaseClient
+              .from("games")
+              .upsert(mapGameToRow(game), { onConflict: "id" });
+            if (!error) {
+              storageMode = "supabase";
+            }
+          } catch (err) {
+            console.warn("Supabase upsert failed:", err);
+          }
+        }
+
         if (storageMode === "indexeddb" && db) {
           try {
             await new Promise((resolve, reject) => {
@@ -1593,6 +1701,14 @@
       async function storageDelete(id) {
         memoryGames = memoryGames.filter((g) => g.id !== id);
         trySaveLocalStorage(memoryGames);
+
+        if (supabaseClient) {
+          try {
+            await supabaseClient.from("games").delete().eq("id", id);
+          } catch (err) {
+            console.warn("Supabase delete failed:", err);
+          }
+        }
 
         if (storageMode === "indexeddb" && db) {
           try {
@@ -1876,6 +1992,7 @@
         const g = allGames.find((x) => x.id === id);
         if (!g) return;
         g.likedByMe = !g.likedByMe;
+        setLikedId(g.id, g.likedByMe);
         g.likes = Math.max(0, Number(g.likes || 0) + (g.likedByMe ? 1 : -1));
         await storagePut(g);
         renderGames();
