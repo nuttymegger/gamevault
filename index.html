@@ -907,7 +907,6 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-danger btn-sm" id="detailDeleteBtn">Delete</button>
         <button type="button" class="btn btn-secondary btn-sm" id="detailEditBtn">Edit</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="detailDownloadBtn">Download</button>
         <button type="button" class="btn btn-play btn-sm" id="detailPlayBtn">▶ Play</button>
       </div>
     </div>
@@ -939,7 +938,6 @@
         <div class="player-actions">
           <button type="button" class="btn btn-secondary btn-sm" id="playerRestartBtn">↻ Restart</button>
           <button type="button" class="btn btn-secondary btn-sm" id="playerFullscreenBtn">⛶ Fullscreen</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="playerNewTabBtn">↗ New Tab</button>
           <button type="button" class="btn btn-danger btn-sm" id="playerCloseBtn">✕ Close</button>
         </div>
       </div>
@@ -961,6 +959,40 @@
       const DB_NAME = "GameVaultDB_v3";
       const STORE_NAME = "games";
       const LS_KEY = "GameVault_Fallback_Games_v1";
+      const CLAUDE_OWNER_KEY = "GameVault_ClaudeGames_Owner_v1";
+      const CLAUDE_TOKEN_KEY = "GameVault_LocalUser_Token_v1";
+
+      function getLocalUserToken() {
+        try {
+          let tok = window.localStorage.getItem(CLAUDE_TOKEN_KEY);
+          if (!tok) {
+            tok = "u-" + Date.now() + "-" + Math.random().toString(36).slice(2, 11);
+            window.localStorage.setItem(CLAUDE_TOKEN_KEY, tok);
+          }
+          return tok;
+        } catch (err) {
+          if (!window.__gvMemToken) {
+            window.__gvMemToken = "u-" + Date.now() + "-" + Math.random().toString(36).slice(2, 11);
+          }
+          return window.__gvMemToken;
+        }
+      }
+
+      function getClaudeGamesOwner() {
+        try {
+          return window.localStorage.getItem(CLAUDE_OWNER_KEY) || null;
+        } catch (err) {
+          return window.__gvClaudeOwner || null;
+        }
+      }
+
+      function claimClaudeGamesOwner(token) {
+        try {
+          window.localStorage.setItem(CLAUDE_OWNER_KEY, token);
+        } catch (err) {
+          window.__gvClaudeOwner = token;
+        }
+      }
       const CATEGORIES = ["All", "Action", "Platformer", "Puzzle", "RPG", "Racing", "Horror", "Other"];
 
       // Resilient 3-tier storage state
@@ -1612,7 +1644,6 @@
                 </div>
                 <div class="card-actions">
                   ${playable ? `<button type="button" class="btn btn-play btn-sm" data-play="${g.id}">▶ Play</button>` : ""}
-                  <button type="button" class="btn btn-secondary btn-sm" data-download="${g.id}">Download</button>
                   <button type="button" class="btn btn-secondary btn-sm" data-detail="${g.id}">Details</button>
                 </div>
               </div>
@@ -1622,9 +1653,6 @@
 
         grid.querySelectorAll("[data-play]").forEach((btn) =>
           btn.addEventListener("click", () => launchPlayer(btn.dataset.play))
-        );
-        grid.querySelectorAll("[data-download]").forEach((btn) =>
-          btn.addEventListener("click", () => downloadGame(btn.dataset.download))
         );
         grid.querySelectorAll("[data-detail]").forEach((btn) =>
           btn.addEventListener("click", () => openDetails(btn.dataset.detail))
@@ -1716,7 +1744,6 @@
           launchPlayer(g.id);
         };
 
-        document.getElementById("detailDownloadBtn").onclick = () => downloadGame(g.id);
         document.getElementById("detailEditBtn").onclick = () => {
           closeModal("detailModal");
           openPublishModal(g);
@@ -1730,21 +1757,6 @@
         };
 
         openModal("detailModal");
-      }
-
-      /* Download Game */
-      function downloadGame(id) {
-        const g = allGames.find((x) => x.id === id);
-        if (!g) return;
-        const blob = g.fileBlob
-          ? g.fileBlob
-          : new Blob([g.htmlCode || `${g.title} by ${g.creator}`], { type: "text/html" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = g.fileName || `${g.title.toLowerCase().replace(/\s+/g, "-")}.html`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
 
       /* Sandboxed Game Player */
@@ -1884,6 +1896,23 @@
           .map((t) => t.trim())
           .filter(Boolean);
 
+        // Lock "Claude Games" to the first person who claims it
+        const usesClaudeName =
+          creator.toLowerCase().includes("claude games") ||
+          tags.some((t) => t.toLowerCase().includes("claude games"));
+
+        if (usesClaudeName) {
+          const myToken = getLocalUserToken();
+          const currentOwner = getClaudeGamesOwner();
+          if (!currentOwner) {
+            claimClaudeGamesOwner(myToken);
+          } else if (currentOwner !== myToken) {
+            showFormError('"Claude Games" has already been claimed by another creator and cannot be used.');
+            document.getElementById("creatorInput").focus();
+            return;
+          }
+        }
+
         let sourceType = activeSourceTab;
         let htmlCode = "";
         let fileBlob = currentFileBlob;
@@ -1964,15 +1993,6 @@
           document.exitFullscreen?.().catch(() => {});
         }
       });
-      document.getElementById("playerNewTabBtn").addEventListener("click", () => {
-        if (!activePlayerGame) return;
-        const blob = activePlayerGame.sourceType === "code"
-          ? new Blob([activePlayerGame.htmlCode], { type: "text/html" })
-          : activePlayerGame.fileBlob;
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        window.open(url, "_blank", "noopener");
-      });
 
       /* Initialize App & Seed 3 Playable Starter Mini-Games */
       async function init() {
@@ -2035,6 +2055,12 @@
 
           for (const g of starters) await storagePut(g);
           allGames = await storageGetAll();
+        }
+
+        // Ensure any existing user game using "Claude Games" locks ownership
+        const existingClaudeUserGame = allGames.find((g) => g.isUserGame && isClaudeGamesGroup(g));
+        if (existingClaudeUserGame && !getClaudeGamesOwner()) {
+          claimClaudeGamesOwner(existingClaudeUserGame.ownerToken || getLocalUserToken());
         }
 
         renderCategories();
