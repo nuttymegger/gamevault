@@ -884,6 +884,7 @@
       </div>
 
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" id="syncLocalBtn" title="Sync local IndexedDB/LocalStorage games to Supabase">☁️ Sync Local</button>
         <button type="button" class="btn btn-secondary btn-sm" id="musicToggleBtn" title="Toggle Background Music">🔇 Music Off</button>
         <button type="button" class="btn btn-primary" id="openPublishBtn">+ Publish Game</button>
       </div>
@@ -2138,7 +2139,84 @@
         resumeMusicAfterGame();
       }
 
+      async function getLocalOnlyGames() {
+        let localList = [];
+        if (db) {
+          try {
+            const list = await new Promise((resolve, reject) => {
+              const tx = db.transaction(STORE_NAME, "readonly");
+              const req = tx.objectStore(STORE_NAME).getAll();
+              req.onsuccess = () => resolve(req.result || []);
+              req.onerror = () => reject(req.error);
+            });
+            if (Array.isArray(list) && list.length > 0) {
+              localList = list;
+            }
+          } catch (err) {
+            console.warn("Local IndexedDB read failed:", err);
+          }
+        }
+        if (localList.length === 0) {
+          const ls = tryLoadLocalStorage();
+          if (ls && ls.length > 0) localList = ls;
+        }
+        return localList;
+      }
+
+      async function syncLocalGamesToSupabase() {
+        const btn = document.getElementById("syncLocalBtn");
+        if (!supabaseClient) {
+          showToast("Supabase is not connected yet.");
+          return;
+        }
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = "⏳ Syncing...";
+        }
+        try {
+          const localGames = await getLocalOnlyGames();
+          if (!localGames.length) {
+            showToast("No local games found to sync.");
+            return;
+          }
+          const { data: remoteData, error: fetchErr } = await supabaseClient
+            .from("games")
+            .select("id");
+          if (fetchErr) {
+            showToast("Sync failed: " + (fetchErr.message || "Error reading Supabase"));
+            return;
+          }
+          const remoteIds = new Set((remoteData || []).map((r) => r.id));
+          const toUpload = localGames.filter((g) => g && g.id && !remoteIds.has(g.id));
+
+          if (toUpload.length === 0) {
+            showToast("All local games are already synced!");
+            return;
+          }
+
+          let uploaded = 0;
+          for (const g of toUpload) {
+            const { error } = await supabaseClient
+              .from("games")
+              .upsert(mapGameToRow(g), { onConflict: "id" });
+            if (!error) uploaded++;
+          }
+
+          allGames = await storageGetAll();
+          renderGames();
+          showToast(`Synced ${uploaded} local game${uploaded === 1 ? "" : "s"} to Supabase!`);
+        } catch (err) {
+          showToast("Sync error: " + (err && err.message ? err.message : String(err)));
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = "☁️ Sync Local";
+          }
+        }
+      }
+
       /* Event Listeners */
+      document.getElementById("syncLocalBtn").addEventListener("click", syncLocalGamesToSupabase);
       document.getElementById("musicToggleBtn").addEventListener("click", toggleMusic);
       document.getElementById("openPublishBtn").addEventListener("click", () => openPublishModal());
       document.getElementById("searchInput").addEventListener("input", renderGames);
