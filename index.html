@@ -117,11 +117,16 @@
       font-weight: 600;
       font-size: 0.88rem;
       cursor: pointer;
-      transition: background-color 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+      transition: background-color 0.15s ease, transform 0.1s ease, border-color 0.15s ease, opacity 0.15s ease;
     }
 
-    .btn:active {
+    .btn:active:not(:disabled) {
       transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
 
     .btn-primary {
@@ -129,7 +134,7 @@
       color: #fff;
     }
 
-    .btn-primary:hover {
+    .btn-primary:hover:not(:disabled) {
       background: var(--accent-hover);
     }
 
@@ -139,7 +144,7 @@
       font-weight: 700;
     }
 
-    .btn-play:hover {
+    .btn-play:hover:not(:disabled) {
       background: var(--play-hover);
       color: #fff;
     }
@@ -150,7 +155,7 @@
       border-color: var(--border);
     }
 
-    .btn-secondary:hover {
+    .btn-secondary:hover:not(:disabled) {
       background: #263042;
     }
 
@@ -160,7 +165,7 @@
       border-color: rgba(239, 68, 68, 0.35);
     }
 
-    .btn-danger:hover {
+    .btn-danger:hover:not(:disabled) {
       background: var(--danger);
       color: #fff;
     }
@@ -1012,7 +1017,7 @@
   <header>
     <div class="header-inner">
       <div class="brand" id="brandHome" title="Back to Explore Games">
-        <img src="logo.png" alt="GameVault Logo" class="brand-icon" style="object-fit: cover;" />
+        <div class="brand-icon">🎮</div>
         <span>GameVault</span>
       </div>
 
@@ -1287,6 +1292,40 @@
       const CLAUDE_TOKEN_KEY = "GameVault_LocalUser_Token_v1";
       const MY_GAME_IDS_KEY = "GameVault_MyGameIds_v1";
 
+      // Daily publish limit constants
+      const DAILY_PUBLISH_LIMIT = 3;
+      const DAILY_PUBLISH_KEY = "GameVault_DailyPublishes_v1";
+
+      function getTodayKey() {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      }
+
+      function getDailyPublishData() {
+        const today = getTodayKey();
+        try {
+          const raw = window.localStorage.getItem(DAILY_PUBLISH_KEY);
+          if (!raw) return { date: today, count: 0 };
+          const parsed = JSON.parse(raw);
+          if (parsed.date !== today) return { date: today, count: 0 };
+          return { date: today, count: Number(parsed.count || 0) };
+        } catch (err) {
+          return { date: today, count: 0 };
+        }
+      }
+
+      function incrementDailyPublishCount() {
+        const data = getDailyPublishData();
+        const updated = { date: data.date, count: data.count + 1 };
+        try {
+          window.localStorage.setItem(DAILY_PUBLISH_KEY, JSON.stringify(updated));
+        } catch (err) {}
+      }
+
+      function getRemainingPublishesToday() {
+        return Math.max(0, DAILY_PUBLISH_LIMIT - getDailyPublishData().count);
+      }
+
       function getMyGameIds() {
         try {
           const raw = window.localStorage.getItem(MY_GAME_IDS_KEY);
@@ -1304,12 +1343,12 @@
         } catch (err) {}
       }
 
+      // Only treat a game as "Your Game" if the current user actually created it
       function isMyGame(game) {
         if (!game) return false;
         const myToken = getLocalUserToken();
         if (game.ownerToken && game.ownerToken === myToken) return true;
         if (getMyGameIds().includes(game.id)) return true;
-        if (isClaudeGamesGroup(game)) return true;
         return false;
       }
 
@@ -1394,7 +1433,6 @@
         };
       }
 
-
       function getLocalUserToken() {
         try {
           let tok = window.localStorage.getItem(CLAUDE_TOKEN_KEY);
@@ -1426,6 +1464,7 @@
           window.__gvClaudeOwner = token;
         }
       }
+
       const CATEGORIES = ["All", "Action", "Platformer", "Puzzle", "RPG", "Racing", "Horror", "Other"];
 
       // Resilient 3-tier storage state
@@ -1437,7 +1476,7 @@
       let allGames = [];
       let activeSection = "explore"; // "explore" | "yours"
       let activeCategory = "All";
-      let activeSourceTab = "file"; // "file" | "code"
+      let activeSourceTab = "file"; // "file" | "code" | "maker"
       let currentThumbData = null;
       let currentFileBlob = null;
       let currentFileName = "";
@@ -1446,8 +1485,7 @@
       let activeBlobUrl = null;
       let pendingDeleteId = null;
 
-
-      /* Background Music Engine (Web Audio API ambient synth loop — no external files needed) */
+      /* Background Music Engine (Web Audio API ambient synth loop) */
       let audioCtx = null;
       let musicMasterGain = null;
       let musicInterval = null;
@@ -1455,7 +1493,6 @@
       let musicPausedForGame = false;
       let musicStep = 0;
 
-      // Soft lo-fi/arcade chord progression (frequencies in Hz)
       const MUSIC_NOTES = [
         [261.63, 329.63, 392.00], // C4 major
         [220.00, 261.63, 329.63], // A3 minor
@@ -1482,7 +1519,6 @@
         const chordIdx = Math.floor(musicStep / 2) % MUSIC_NOTES.length;
         const chord = MUSIC_NOTES[chordIdx];
 
-        // Soft pad chord on even steps
         if (musicStep % 2 === 0) {
           chord.forEach((freq) => {
             const osc = audioCtx.createOscillator();
@@ -1499,7 +1535,6 @@
           });
         }
 
-        // Gentle melody pluck
         const melFreq = MUSIC_MELODY[musicStep % MUSIC_MELODY.length];
         const mOsc = audioCtx.createOscillator();
         const mGain = audioCtx.createGain();
@@ -1569,7 +1604,7 @@
         }
       }
 
-      /* Safe ID Generator (never relies on crypto.randomUUID) */
+      /* Safe ID Generator */
       function generateId() {
         return "gv-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9);
       }
@@ -1743,6 +1778,7 @@
           fileName: g.fileName || "",
           fileSize: g.fileSize || 0,
           isUserGame: Boolean(g.isUserGame),
+          ownerToken: g.ownerToken || null,
           createdAt: g.createdAt || Date.now(),
           plays: Number(g.plays || 0),
           likes: Number(g.likes || 0),
@@ -1884,12 +1920,10 @@
       }
 
       async function storagePut(game) {
-        // Always update in-memory mirror first so UI never fails
         const idx = memoryGames.findIndex((g) => g.id === game.id);
         if (idx >= 0) memoryGames[idx] = game;
         else memoryGames.unshift(game);
 
-        // Always mirror to localStorage as a backup for extra persistence
         trySaveLocalStorage(memoryGames);
 
         if (supabaseClient) {
@@ -2073,7 +2107,6 @@
           );
         });
 
-        // Pin the first 2 posted games to the top, in the order they were posted
         filtered.sort((a, b) => {
           const pinA = pinnedIds.indexOf(a.id);
           const pinB = pinnedIds.indexOf(b.id);
@@ -2173,10 +2206,12 @@
 
         const preview = document.getElementById("thumbPreview");
         const fileLabel = document.getElementById("gameFileLabel");
+        const saveBtn = document.getElementById("saveGameBtn");
 
         if (game) {
           document.getElementById("publishModalTitle").textContent = "Edit Game";
-          document.getElementById("saveGameBtn").textContent = "Save Changes";
+          saveBtn.textContent = "Save Changes";
+          saveBtn.disabled = false;
           document.getElementById("editId").value = game.id;
           document.getElementById("titleInput").value = game.title || "";
           document.getElementById("creatorInput").value = game.creator || "";
@@ -2210,8 +2245,14 @@
               : "Click to upload .html, .htm, .zip, .exe, .rar, .7z, or .apk";
           }
         } else {
-          document.getElementById("publishModalTitle").textContent = "Publish a Game";
-          document.getElementById("saveGameBtn").textContent = "Publish Game";
+          const remaining = getRemainingPublishesToday();
+          document.getElementById("publishModalTitle").textContent =
+            `Publish a Game (${remaining}/${DAILY_PUBLISH_LIMIT} left today)`;
+          saveBtn.textContent = remaining > 0 ? "Publish Game" : "Daily Limit Reached";
+          saveBtn.disabled = remaining <= 0;
+          if (remaining <= 0) {
+            showFormError(`You've reached the max of ${DAILY_PUBLISH_LIMIT} publishes for today. You can still edit your existing games.`);
+          }
           document.getElementById("editId").value = "";
           preview.style.display = "none";
           fileLabel.textContent = "Click to upload .html, .htm, .zip, .exe, .rar, .7z, or .apk";
@@ -2543,14 +2584,8 @@
               b.addEventListener("click", () => {
                 const asset = gmAssets[Number(b.dataset.gmInsert)];
                 const snippet = asset.type.startsWith("image/")
-                  ? `
-<!-- Asset: ${asset.name} -->
-<img src="${asset.dataUrl}" alt="${asset.name}" style="max-width:120px;" />
-`
-                  : `
-<!-- 3D Model Asset: ${asset.name} -->
-<script>window.MODEL_${asset.name.replace(/[^a-zA-Z0-9]/g, "_")} = "${asset.dataUrl}";<\/script>
-`;
+                  ? `\n<!-- Asset: ${asset.name} -->\n<img src="${asset.dataUrl}" alt="${asset.name}" style="max-width:120px;" />\n`
+                  : `\n<!-- 3D Model Asset: ${asset.name} -->\n<script>window.MODEL_${asset.name.replace(/[^a-zA-Z0-9]/g, "_")} = "${asset.dataUrl}";<\/script>\n`;
                 const ta = document.getElementById("gmCodeInput");
                 ta.value += snippet;
                 showToast(`Inserted ${asset.name} into code!`);
@@ -2672,6 +2707,13 @@
 
         const editId = document.getElementById("editId").value;
         const existing = editId ? allGames.find((g) => g.id === editId) : null;
+
+        // Enforce 3 publishes per day limit for new games
+        if (!existing && getRemainingPublishesToday() <= 0) {
+          showFormError(`Daily limit reached: you can publish up to ${DAILY_PUBLISH_LIMIT} games per day. Come back tomorrow!`);
+          return;
+        }
+
         const category = document.getElementById("categoryInput").value;
         const description = document.getElementById("descInput").value.trim();
         const tags = document.getElementById("tagsInput").value
@@ -2747,13 +2789,18 @@
           fileName,
           fileSize,
           isUserGame: existing ? Boolean(existing.isUserGame) : true,
-          createdAt: existing ? existing.createdAt : Date.now()
+          ownerToken: existing ? existing.ownerToken : getLocalUserToken(),
+          createdAt: existing ? existing.createdAt : Date.now(),
+          plays: existing ? Number(existing.plays || 0) : 0,
+          likes: existing ? Number(existing.likes || 0) : 0,
+          likedByMe: existing ? Boolean(existing.likedByMe) : false,
+          reviews: existing && Array.isArray(existing.reviews) ? existing.reviews : []
         };
 
         try {
           if (!existing) {
-            gameObj.ownerToken = getLocalUserToken();
             addMyGameId(gameObj.id);
+            incrementDailyPublishCount();
           }
           await storagePut(gameObj);
           allGames = await storageGetAll();
@@ -2764,7 +2811,7 @@
             document.getElementById("searchInput").value = "";
             renderCategories();
             setActiveSection("yours");
-            showToast(`Published "${title}" to Your Games!`);
+            showToast(`Published "${title}" to Your Games! (${getRemainingPublishesToday()}/${DAILY_PUBLISH_LIMIT} left today)`);
           } else {
             renderGames();
             showToast(`Updated "${title}"`);
@@ -2880,7 +2927,6 @@
           allGames = await storageGetAll();
         }
 
-        // Ensure any existing user game using "Claude Games" locks ownership
         const existingClaudeUserGame = allGames.find((g) => g.isUserGame && isClaudeGamesGroup(g));
         if (existingClaudeUserGame && !getClaudeGamesOwner()) {
           claimClaudeGamesOwner(existingClaudeUserGame.ownerToken || getLocalUserToken());
@@ -2939,7 +2985,6 @@
             promptEl.classList.remove("show");
           }
         });
-
       }
 
       window.addEventListener("load", () => {
